@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Add PR Screenshot'
+  short_description: 'Capture and embed screenshots in GitHub PRs'
+  default_prompt: 'Use $gh-add-pr-screenshot to add the relevant UI screenshot to the current pull request description.'
