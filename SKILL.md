@@ -83,12 +83,18 @@ the body before retrying: files uploaded before the failure are already in it.
 Go to [fallbacks.md](fallbacks.md) when `gh pr edit --help` lists no `--attach` (gh older than
 2.99), or for GitHub Enterprise Server or a token the upload refuses but that can push.
 
+`gh pr edit` writes through GraphQL, whose `updatePullRequest` mutation can fail ("Something went
+wrong while executing your query") while REST works. Then upload through the endpoint in
+fallbacks.md and write the body with `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@body.md`.
+
 ## 4. Verify
 
 - `gh pr view` shows each image once, and the body matches the pre-edit body outside the
   screenshot section. Report surprises rather than writing again.
 - Every image has a provenance comment.
-- If an authenticated browser is available, the rendered PR loads the image; otherwise say
-  visual verification wasn't possible.
+- Each image renders. `gh api repos/<owner>/<repo>/pulls/<n> -H 'Accept: application/vnd.github.html+json' --jq .body_html`
+  gives each `<img>` a signed `src` (unescape `&amp;`), and a `curl` of it returns `200 image/*`
+  while the signature lasts, about five minutes. A plain `curl` of the attachment URL itself
+  doesn't tell you whether it renders.
 
 Report the PR URL and which hosting path was used.
