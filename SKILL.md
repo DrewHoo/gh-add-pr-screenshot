@@ -46,8 +46,9 @@ the diff since then touches what it shows; leave the rest.
 (`gh pr view <n> --json body,headRefOid`) right before editing. Write the full new body to
 `body.md` in a temp dir and put the image beside it.
 
-Add or update one section above any bot-managed block, referencing the image by its local path;
-step 3 swaps in the uploaded URL. Above each image, a provenance comment records what it proves
+Add or update one section at the end of the body, above any bot-managed block or "Generated with"
+footer. Reference the image by its local path; step 3 swaps in the uploaded URL. Above each image,
+a provenance comment records what it proves
 and the SHA it was captured at (the PR head, or the base commit for a before frame), so a later
 agent can tell when it's stale:
 
@@ -75,10 +76,11 @@ From the temp dir, so both paths resolve to the same file:
 gh pr edit <n> --repo <owner>/<repo> --body-file body.md --attach ./shot.png
 ```
 
-`--attach` (gh 2.99+, repeatable) uploads each file and rewrites its local reference to a
-`https://github.com/user-attachments/assets/<uuid>` URL, which inherits the repo's visibility. It
-needs write access to the repo; a 404 means the token can't write. If gh exits non-zero, re-read
-the body before retrying: files uploaded before the failure are already in it.
+`--attach` (gh 2.99+, repeatable) uploads each file as a GitHub attachment, which inherits the
+repo's visibility, and rewrites the local reference in place. A file the body doesn't reference
+gets appended to the end of the body instead, outside the section. A 404 means the token can't
+write to the repo. If gh exits non-zero, re-read the body before retrying: files uploaded before
+the failure are already in it.
 
 Go to [fallbacks.md](fallbacks.md) when `gh pr edit --help` lists no `--attach` (gh older than
 2.99), or for GitHub Enterprise Server or a token the upload refuses but that can push.

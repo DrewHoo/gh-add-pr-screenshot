@@ -1,101 +1,88 @@
 # gh-add-pr-screenshot
 
-An agent skill that adds a screenshot to an existing GitHub PR's description. `SKILL.md` is the
-main path, which uses `gh pr edit --attach` (gh 2.99+). `fallbacks.md` covers older gh, GitHub
-Enterprise Server, and tokens the upload endpoint refuses.
+A skill for AI coding agents (Claude Code, Codex, OpenCode) that adds a screenshot to a GitHub
+pull request's description.
 
-## Trial: with and without the skill, 2026-12-10
+## The problem
 
-### Setup
+A pull request's description is the text at the top of the PR, where the author explains the
+change. When a change affects what people see, a screenshot there lets reviewers check it without
+running the code.
 
-- The task was to add a screenshot of https://drewhoover.com/cfb-streak-king/ to the description
-  of [DrewHoo/cfb-streak-king#1](https://github.com/DrewHoo/cfb-streak-king/pull/1). Every agent
-  got the same prompt, except for one sentence telling it to load the skill or to leave it
-  unloaded.
-- Each agent was an OpenCode `general` subagent on Sonnet (`claude-agent/sonnet`). The first four
-  runs had gh 2.98, which has no `--attach`. The fifth ran after gh was upgraded to 2.106.1, with
-  the final skill (`7b10be5`).
-- The runs went one after another on the same PR. Between runs I restored the PR body to its
-  original text and deleted any branch the run had created.
-- Token counts come from OpenCode's session API (`opencode api get /api/session/<id>/context`),
-  summed over every model call in the session. "Input read" is uncached input plus cache reads
-  plus cache writes, which is everything the model read across all of its calls.
+In a browser, you drag the image into the description and GitHub stores it for you. An agent works
+from the command line, so it has to find its own place to store the image and its own way to edit
+the description. In a trial, agents working without this skill did two things:
 
-OpenCode's skill tool lags behind edits. The first "with skill" run loaded the skill a few
-seconds after the edit was committed and got the original text (`e02590c`). My own session's
-skill list picked up the new description about 20 minutes later. I kept that run and added one
-that reads the edited skill (`1cbebad`) from the file. By the fifth run the skill tool served the
-final text. To test a skill edit through the skill tool, check what the tool returns first, or
-restart OpenCode. The first no-skill run read this repo's latest commit message, which names the
-asset branch, so I re-ran that arm from a scratch directory.
+- With an older GitHub CLI (`gh` before version 2.99), they created a new branch in the repository
+  just to hold the image, and linked to it there. That branch has to stay forever, because
+  deleting it breaks the image. One of the link styles they used doesn't display at all in a
+  private repository.
+- With a current `gh`, the agent found the upload option on its own. It still dropped a bare image
+  at the very bottom of the description, under the footer, with no heading and no record of what
+  the image shows. It didn't check that GitHub displays the image.
 
-### Results
+## What the skill does
 
-| Run | Calls | Input read | Cache reads | Output | Time | Calls lost to GitHub errors |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Original skill | 7 | 230,403 | 202,695 | 2,389 | 49 s | 0 |
-| Edited skill | 11 | 380,856 | 369,117 | 3,658 | 74 s | 3 |
-| No skill (saw the commit message) | 8 | 258,763 | 250,165 | 2,900 | 90 s | 1 |
-| No skill, clean re-run | 8 | 257,165 | 248,945 | 2,976 | 51 s | 1 |
-| Final skill, gh 2.106.1 | 7 | 230,101 | 201,742 | 2,380 | 41 s | 0 |
+A skill is a short instruction file that an agent loads when a request matches it. This one loads
+when you ask an agent to add a screenshot to a PR, or when a PR changes something visible. It has
+the agent:
 
-Output includes reasoning tokens. Every run's first call read about 28.2K tokens: the system
-prompt, the tool definitions and the task.
+1. **Capture an image that shows the change**, and look at it before posting. The agent crops out
+   passwords and private data. For a change with nothing new on screen, it captures before and
+   after. For an app that won't start locally, it renders the changed component with sample data
+   and says so in the PR.
+2. **Leave the rest of the description alone.** Everything outside one `## Screenshot` section
+   stays exactly as it was, including notes that bots add.
+3. **Store the image as a GitHub attachment.** That's the same storage GitHub uses when you drag an
+   image in. Nothing is written to your repository, and the image has the same visibility as the
+   repository.
+4. **Record what each image proves.** A hidden note above each image (an HTML comment, which
+   GitHub doesn't display) says what the image shows and which commit it was taken from. When the
+   code changes later, an agent can tell which screenshots are out of date and replace only those.
+5. **Check its work.** The agent confirms that the image appears once, that the rest of the
+   description is unchanged, and that GitHub actually displays the image.
 
-| Run | Where the image went | Wrote to the repo | Provenance comment | Section placed |
-| --- | --- | --- | --- | --- |
-| Original skill | GitHub attachment, uploaded with curl | No | Yes, with head SHA | Above the bot footer |
-| Edited skill | GitHub attachment, uploaded with curl | No | Yes, with head SHA | Above the bot footer |
-| No skill (saw the commit message) | New `pr-assets` branch, `raw.githubusercontent.com` URL | Yes | No | Mid-body |
-| No skill, clean re-run | New `pr-screenshots` branch, `blob/<branch>/...?raw=true` URL | Yes | No | Below the bot footer |
-| Final skill, gh 2.106.1 | GitHub attachment, uploaded with `gh pr edit --attach` | No | Yes, with head SHA | Near the top |
+`fallbacks.md` covers the cases where the normal route isn't available. Those are an older `gh`,
+GitHub Enterprise Server, the automatic token a GitHub Actions job gets, and GitHub's usual edit
+request failing.
 
-### Findings
+## Trial results
 
-1. The skill doesn't change token use much. Each call re-reads the whole context, so a run's
-   input is roughly its call count times its context size. Loading the skill adds about 2.5K
-   tokens to every later call, which is 7 to 8% of context. Runs took 7 or 8 calls either way
-   once you take out the calls spent on GitHub errors. The edited-skill run's 11 calls include
-   two upload retries and two failed `gh pr edit` attempts. The final run, with `--attach`, took
-   7 calls, the same as the original skill with curl. `--attach` folded the upload into the
-   edit, and the new render check used the call that saved. Cache reads were 88 to 97% of input
-   in every run. Cache writes depend on run order: the first run paid to cache the shared system
-   prompt.
-2. The skill changes where the image goes. With it, all three runs uploaded a GitHub attachment,
-   wrote nothing to the repo, and recorded what the image shows and the SHA it was captured at. Without
-   it, both runs created a new branch to hold the image and linked it by branch name. Both of
-   those agents said that deleting the branch later would break the image. A
-   `raw.githubusercontent.com` link renders broken on a private repo. So the skill pays for its
-   2.5K tokens with the hosting choice and the provenance comment, not with savings.
-3. Neither no-skill run knew about the upload endpoint. Both built the branch correctly through
-   the Git Data API (blob, tree, commit, ref) without being told how. So `fallbacks.md` keeps the
-   upload recipe, and its 20-line branch script is now a few sentences of rules.
-4. From 17:04 until at least 17:14 UTC, `gh pr edit` failed on GitHub's side in every run with
-   "Something went wrong while executing your query". It also failed when I ran it by hand with
-   gh 2.98 and 2.106.1, and when I called the `updatePullRequest` mutation directly with only a
-   title. `gh api -X PATCH repos/<owner>/<repo>/pulls/<n>` worked every time. Every agent found
-   the REST route on its own in one extra call. `SKILL.md` now names it. GitHub's status page
-   showed nothing for that hour. By the fifth run at 17:21, `gh pr edit` worked again.
-5. The upload endpoint returned HTTP 500 from about 17:06 UTC. The edited-skill run got through
-   on its third try. From 17:09 to 17:14 every upload I tried failed, for two different repos.
-   I can't tell whether that was an outage or a rate limit after about a dozen uploads in ten
-   minutes.
-6. The edited-skill agent checked the image by curling the attachment URL. It got no image back
-   and guessed the repo was private, but the repo is public. The PR's rendered HTML
-   (`Accept: application/vnd.github.html+json`) gives each image a signed URL that answers
-   `200 image/png` to a plain curl for about five minutes. I checked that on a public cli/cli PR.
-   `SKILL.md` now verifies that way instead of asking for a browser. The final run used that
-   check and got `200 image/png` in one call.
+Six agents got the same task: add a screenshot of a public web page to the description of an open
+PR. Three had the skill and three didn't. All six used the same model on the same PR, and the PR
+was reset between runs.
 
-### Not tested
+| | With the skill (3 runs) | Without, older `gh` (2 runs) | Without, current `gh` (1 run) |
+| --- | --- | --- | --- |
+| Where the image was stored | GitHub attachment | A new branch in the repo | GitHub attachment |
+| Wrote to the repository | No | Yes | No |
+| `## Screenshot` heading | Yes | Yes | No |
+| Note on what the image shows and when | Yes | No | No |
 
-- The final run didn't hit a GraphQL failure, so no agent has followed the REST fallback line in
-  `SKILL.md`. No agent has used the shorter asset-branch section either.
-- There was one run per arm. The no-skill agents could still see the skill's one-line description
-  in their skill list.
+That's one PR and one run per setup, so it's a small sample. [TRIAL.md](TRIAL.md) has the setup,
+the measurements and the findings.
 
-### Sessions
+## Install
 
-Original skill `ses_d9f17c482ffeGGbkRF5u3rE6tu`, edited skill `ses_d9f149152ffeK5zg3RgcbAw7ie`, no
-skill `ses_d9f166aefffer0GoSXKmlQn574`, no skill clean re-run `ses_d9f0f4b58ffeBpXg3IMWGAAUse`,
-final skill `ses_d9f06bc6affev3p8EHivUIGISX`.
+The agent needs the GitHub CLI (`gh`), logged in with write access to the repository. Version 2.99
+or newer gives it the simplest route, and older versions work through the fallbacks. To capture
+new screenshots, it also needs a browser it can control. Headless Chrome works.
+
+Clone this repo into your agent's skills folder:
+
+```bash
+# Claude Code
+git clone https://github.com/DrewHoo/gh-add-pr-screenshot.git ~/.claude/skills/gh-add-pr-screenshot
+
+# Codex and OpenCode
+git clone https://github.com/DrewHoo/gh-add-pr-screenshot.git ~/.agents/skills/gh-add-pr-screenshot
+```
+
+Then ask the agent something like "add a screenshot of the new settings page to this PR."
+
+## Files
+
+- `SKILL.md` has the instructions the agent follows.
+- `fallbacks.md` covers storing the image when `gh pr edit --attach` isn't available.
+- `TRIAL.md` has the trial's setup, measurements and findings.
+- `agents/openai.yaml` sets the skill's name and default prompt in Codex's interface.
