@@ -51,16 +51,18 @@ prompt, the tool definitions and the task.
 
 ### Findings
 
-1. The skill doesn't change token use much. Each call re-reads the whole context, so a run's
-   input is roughly its call count times its context size. Loading the skill adds about 2.5K
-   tokens to every later call, which is 7 to 8% of context. Runs took 7 or 8 calls either way
-   once you take out the calls spent on GitHub errors. The edited-skill run's 11 calls include
-   two upload retries and two failed `gh pr edit` attempts. The final run, with `--attach`, took
-   7 calls, the same as the original skill with curl. `--attach` folded the upload into the
-   edit, and the new render check used the call that saved. The no-skill run on gh 2.106.1 took 5
-   calls, because it skipped the section, the provenance comment and the render check. Cache reads
-   were 88 to 97% of input in every run. Cache writes depend on run order: the first run paid to
-   cache the shared system prompt.
+1. These runs show better completion quality with the skill, but do not establish a consistent
+   token benefit. In the gh 2.106.1 pair, the skill run used 232,481 total tokens (input read plus
+   output), versus 158,025 without the skill: about 47% more. It made 7 calls instead of 5 and
+   included the section, provenance comment and render check that the no-skill run skipped.
+   Each call re-reads the whole context, so a run's input is roughly its call count times its
+   context size. Loading the skill adds about 2.5K tokens to every later call, which is 7 to 8%
+   of context. The earlier gh 2.98 runs took 7 to 11 calls and encountered different GitHub errors,
+   so they do not isolate the skill's effect on token use. The final skill run with `--attach`
+   took 7 calls, the same as the original skill with curl. `--attach` folded the upload into the
+   edit, and the new render check used the call that saved. Cache reads were 88 to 97% of input
+   in every run. Cache writes depend on run order: the first run paid to cache the shared system
+   prompt.
 2. On gh 2.98 the skill changed where the image went. With it, both runs uploaded a GitHub
    attachment and wrote nothing to the repo. Without it, both runs created a new branch to hold
    the image and linked it by branch name. Both of those agents said that deleting the branch
@@ -95,8 +97,8 @@ prompt, the tool definitions and the task.
 - The final run didn't hit a GraphQL failure, so no agent has followed the REST fallback line in
   `SKILL.md`. No agent has used the shorter asset-branch section either.
 - After the last runs, `SKILL.md` gained a fixed place for the section (end of the body, above
-  footers) and a sentence on why the body references the local path. No agent has run that
-  version.
+  footers), a sentence on why the body references the local path, capture revision checks, retry
+  reconciliation, and a restriction on editing earlier PRs. No agent has run that version.
 - There was one run per arm. The no-skill agents could still see the skill's one-line description
   in their skill list. For the gh 2.106.1 run that description already said "as a GitHub
   attachment".
